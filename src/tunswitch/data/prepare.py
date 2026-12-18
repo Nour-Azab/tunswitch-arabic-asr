@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -286,25 +287,44 @@ def _find_column(columns: Iterable[str], candidates: Tuple[str, ...]) -> Optiona
 
 def _classify_csv(csv_path: Path) -> Optional[Tuple[str, str]]:
     """Return ``(split, subset)`` for a discovered TunSwitch CSV file."""
-    full = str(csv_path).lower().replace("\\", "/")
-    name = csv_path.name.lower()
-    if "taric" in full or "iwslt" in full or "stac" in full or "weakly" in full:
+    stem = csv_path.stem.lower()
+    parent_str = "/".join(p.lower() for p in csv_path.parts[:-1])
+    stem_tokens = [t for t in re.split(r"[^a-z0-9]+", stem) if t]
+    parent_tokens = [t for t in re.split(r"[^a-z0-9]+", parent_str) if t]
+    all_tokens = set(stem_tokens + parent_tokens)
+
+    if any(bad in all_tokens for bad in ("taric", "iwslt", "stac", "weakly")):
         return None
-    if "cs" in full or "tunswitchcs" in full:
+
+    if "train" in stem:
+        split = "train"
+    elif "dev" in stem or "valid" in stem:
+        split = "dev"
+    elif "test" in stem:
+        split = "test"
+    else:
+        return None
+
+    # Check filename stem first (test_wavs/ holds both TO and CS test CSVs).
+    if (
+        any(t in ("cs", "tunswitchcs", "codeswitched", "switched") for t in stem_tokens)
+        or stem.startswith("cs")
+        or stem.endswith("cs")
+    ):
         subset = "cs"
-    elif "to" in full or "tunswitchto" in full:
+    elif (
+        any(t in ("to", "tunswitchto", "tunisianonly") for t in stem_tokens)
+        or stem.startswith("to")
+        or stem.endswith("to")
+    ):
+        subset = "to"
+    elif any(t in ("tunswitchcs", "cs") for t in parent_tokens):
+        subset = "cs"
+    elif any(t in ("tunswitchto", "to") for t in parent_tokens) or "tunisian_only" in parent_str:
         subset = "to"
     else:
         return None
 
-    if "train" in name:
-        split = "train"
-    elif "dev" in name or "valid" in name:
-        split = "dev"
-    elif "test" in name:
-        split = "test"
-    else:
-        return None
     return split, subset
 
 
@@ -370,6 +390,7 @@ def prepare_manifests(
             continue
         split, subset = classified
         df = pd.read_csv(csv_path)
+        print(f"Matched CSV [{split}/{subset}]: {csv_path} ({len(df)} rows)")
         id_col = _find_column(df.columns, ("id", "utt_id"))
         wav_col = _find_column(df.columns, ("wav", "path", "audio", "file"))
         wrd_col = _find_column(df.columns, ("wrd", "text", "transcript", "sentence"))
@@ -426,8 +447,10 @@ def prepare_manifests(
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
+    manifest_cols = ["id", "wav", "rel_wav", "wrd", "raw_wrd", "duration", "subset", "lang_tags"]
+
     def _write_df(rows: List[Dict[str, Any]], filename: str) -> pd.DataFrame:
-        frame = pd.DataFrame(rows)
+        frame = pd.DataFrame(rows) if rows else pd.DataFrame(columns=manifest_cols)
         if not frame.empty:
             frame = frame.drop_duplicates(subset=["wav"]).reset_index(drop=True)
         frame.to_csv(out_path / filename, index=False)

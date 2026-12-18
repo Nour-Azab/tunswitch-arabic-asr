@@ -8,7 +8,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tunswitch.data.prepare import is_riff_wav, rebase_manifest_paths, resolve_audio_path
+from tunswitch.data.prepare import (
+    _classify_csv,
+    is_riff_wav,
+    rebase_manifest_paths,
+    resolve_audio_path,
+)
 from tunswitch.evaluation.error_analysis import classify_word_script
 from tunswitch.preprocessing.text import CharTokenizer, has_digits, normalize_text
 from tunswitch.training.scheduler import NewBobScheduler
@@ -199,6 +204,22 @@ class TestSchedulerAndDataHelpers(unittest.TestCase):
             self.assertEqual(Path(rows[1]["wav"]), clip2.resolve())
             self.assertTrue(Path(rows[0]["wav"]).exists())
             self.assertTrue(Path(rows[1]["wav"]).exists())
+
+    def test_classify_csv(self) -> None:
+        cases = {
+            "data/raw/extracted/TunSwitchTO/train.csv": ("train", "to"),
+            "data/raw/extracted/TunSwitchTO/dev.csv": ("dev", "to"),
+            "data/raw/extracted/TunSwitchCS/train.csv": ("train", "cs"),
+            "data/raw/extracted/TunSwitchCS/dev.csv": ("dev", "cs"),
+            "data/raw/extracted/test_wavs/test_to.csv": ("test", "to"),
+            "data/raw/extracted/test_wavs/test_cs.csv": ("test", "cs"),
+            "data/raw/extracted/test_wavs/testTO.csv": ("test", "to"),
+            "data/raw/extracted/test_wavs/testCS.csv": ("test", "cs"),
+            "data/raw/extracted/taric_test.csv": None,
+        }
+        for path_str, expected in cases.items():
+            with self.subTest(path=path_str):
+                self.assertEqual(_classify_csv(Path(path_str)), expected)
 
 
 @unittest.skipUnless(HAS_TORCH and HAS_TRANSFORMERS, "torch and transformers required")
