@@ -2,8 +2,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
-data/
-checkpoints/
+/data/
+/checkpoints/
 *.wav
 *.zip
 *.arpa
@@ -17,3 +17,4 @@ build/
 dist/
 *.egg-info/
 *.pdf
+Error.txt

@@ -1,6 +1,6 @@
 torch
 torchaudio
-transformers>=4.40,<5.0
+transformers>=4.40
 huggingface_hub
 soundfile
 librosa

@@ -5,10 +5,11 @@ set -euo pipefail
 echo "Installing system build dependencies for KenLM..."
 if command -v apt-get >/dev/null 2>&1; then
     apt-get update -qq
-    apt-get install -y -qq cmake build-essential libboost-all-dev zlib1g-dev libbz2-dev liblzma-dev ffmpeg
+    apt-get install -y -qq cmake build-essential libboost-program-options-dev libboost-system-dev libboost-thread-dev libboost-test-dev libeigen3-dev zlib1g-dev libbz2-dev liblzma-dev ffmpeg
 fi
 
-pip install -q cython pyyaml jiwer pyctcdecode
+pip install -q cython pyyaml jiwer pygtrie
+pip install -q --no-deps pyctcdecode
 
 WORK_DIR="${1:-/tmp/kenlm_build}"
 rm -rf "$WORK_DIR"
