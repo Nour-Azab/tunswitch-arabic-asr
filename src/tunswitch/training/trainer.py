@@ -169,13 +169,13 @@ class TunSwitchTrainer:
             should_step = (step_idx % self.grad_accum_steps == 0) or (step_idx == len(train_loader))
             if should_step:
                 self.scaler.unscale_(self.head_optimizer)
-                self.scaler.unscale_(self.wavlm_optimizer)
-                nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
-
                 if self.global_step >= self.warmup_steps:
+                    self.scaler.unscale_(self.wavlm_optimizer)
+                    nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
                     self.scaler.step(self.wavlm_optimizer)
                 else:
                     self.wavlm_optimizer.zero_grad(set_to_none=True)
+                    nn.utils.clip_grad_norm_(self.model.head.parameters(), self.grad_clip)
 
                 self.scaler.step(self.head_optimizer)
                 self.scaler.update()
@@ -268,7 +268,6 @@ class TunSwitchTrainer:
             self._save_checkpoint("latest.pt", epoch)
             if dev_wer < self.best_dev_wer:
                 self.best_dev_wer = dev_wer
-                self._save_checkpoint("best.pt", epoch)
                 self.model.save_pretrained(self.output_dir / "best_model", tokenizer=self.tokenizer)
 
             print(
