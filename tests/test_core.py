@@ -227,8 +227,9 @@ class TestPyTorchModels(unittest.TestCase):
             spec_augment=True,
         )
         model.train()
-        wavs = torch.randn(2, 3200)
-        wav_lens = torch.tensor([3200, 2400])
+        self.assertFalse(model.wavlm.config.apply_spec_augment)
+        wavs = torch.randn(2, 6400)
+        wav_lens = torch.tensor([6400, 4800])
         logits, out_lens = model(wavs, waveform_lengths=wav_lens)
         self.assertEqual(logits.shape[0], 2)
         self.assertEqual(logits.shape[2], 12)

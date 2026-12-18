@@ -96,6 +96,9 @@ class TunSwitchWavLMCTC(nn.Module):
         else:
             self.wavlm = WavLMModel.from_pretrained(pretrained_name)
 
+        # Control SpecAugment strictly via our explicit SpecAugmentTimeMask module.
+        self.wavlm.config.apply_spec_augment = False
+
         if freeze_feature_extractor:
             self.wavlm.freeze_feature_encoder()
         if gradient_checkpointing:

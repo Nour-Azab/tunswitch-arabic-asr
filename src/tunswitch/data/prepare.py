@@ -40,9 +40,23 @@ def download_file(url: str, dest: str | Path, chunk_size: int = 1 << 20) -> Path
     if dest_path.exists() and dest_path.stat().st_size > 0:
         return dest_path
 
+    headers = {
+        "User-Agent": "tunswitch-asr/0.1 (research; https://github.com/Nour-Azab/tunswitch-arabic-asr)"
+    }
+    token = os.environ.get("ZENODO_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest_path.with_suffix(dest_path.suffix + ".part")
-    with requests.get(url, stream=True, timeout=60) as resp:
+    with requests.get(url, headers=headers, stream=True, timeout=60) as resp:
+        if resp.status_code == 403:
+            raise RuntimeError(
+                f"Zenodo returned 403 Forbidden for {url}. On Kaggle, either:\n"
+                "  (A) Upload the 4 Zenodo 8370566 files (TunSwitchCS.zip, TunSwitchTO.zip, "
+                "test_wavs.zip, language_annotation.zip) as a Kaggle Dataset and attach it via + Add Input, OR\n"
+                "  (B) Add a Zenodo personal access token as Kaggle Secret ZENODO_TOKEN."
+            )
         resp.raise_for_status()
         total = int(resp.headers.get("content-length", 0))
         with tmp_path.open("wb") as handle, tqdm(
@@ -59,8 +73,31 @@ def download_file(url: str, dest: str | Path, chunk_size: int = 1 << 20) -> Path
     return dest_path
 
 
-def download_and_extract_tunswitch(raw_dir: str | Path, cleanup_zips: bool = False) -> Path:
-    """Download and extract the four Zenodo 8370566 TunSwitch archives."""
+def _find_mounted_archive_or_dir(
+    filename: str,
+    search_roots: Tuple[str, ...],
+) -> Tuple[Optional[Path], Optional[Path]]:
+    """Look in ``search_roots`` for a mounted ``.zip`` or pre-extracted folder."""
+    stem = Path(filename).stem
+    for root_str in search_roots:
+        root_path = Path(root_str)
+        if not root_path.exists():
+            continue
+        for zip_hit in sorted(root_path.rglob(filename)):
+            if zip_hit.is_file():
+                return zip_hit, None
+        for dir_hit in sorted(root_path.rglob(stem)):
+            if dir_hit.is_dir():
+                return None, dir_hit
+    return None, None
+
+
+def download_and_extract_tunswitch(
+    raw_dir: str | Path,
+    cleanup_zips: bool = False,
+    search_roots: Tuple[str, ...] = ("/kaggle/input",),
+) -> Path:
+    """Download/mount and extract the four Zenodo 8370566 TunSwitch archives."""
     raw_path = Path(raw_dir)
     zips_dir = raw_path / "zips"
     extract_dir = raw_path / "extracted"
@@ -71,11 +108,23 @@ def download_and_extract_tunswitch(raw_dir: str | Path, cleanup_zips: bool = Fal
         target_dir = extract_dir / Path(filename).stem
         marker = target_dir / ".extracted"
         if not marker.exists():
-            zip_path = download_file(url, zip_path)
-            target_dir.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(target_dir)
-            marker.write_text("ok", encoding="utf-8")
+            mounted_zip, mounted_dir = _find_mounted_archive_or_dir(filename, search_roots)
+            if mounted_zip is not None:
+                print(f"Using mounted zip for {filename}: {mounted_zip}")
+                target_dir.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(mounted_zip, "r") as zf:
+                    zf.extractall(target_dir)
+                marker.write_text("ok", encoding="utf-8")
+            elif mounted_dir is not None:
+                print(f"Copying mounted directory for {filename}: {mounted_dir}")
+                shutil.copytree(mounted_dir, target_dir, dirs_exist_ok=True)
+                marker.write_text("ok", encoding="utf-8")
+            else:
+                zip_path = download_file(url, zip_path)
+                target_dir.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(zip_path, "r") as zf:
+                    zf.extractall(target_dir)
+                marker.write_text("ok", encoding="utf-8")
         if cleanup_zips and zip_path.exists():
             zip_path.unlink()
     return extract_dir
