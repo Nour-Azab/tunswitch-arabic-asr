@@ -1,0 +1,6 @@
+base_config: "base.yaml"
+
+augmentation:
+  enabled: false
+  speeds: [1.0]
+  spec_augment: false

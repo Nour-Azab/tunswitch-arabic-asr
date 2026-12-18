@@ -1,0 +1,46 @@
+seed: 1234
+
+model:
+  pretrained_name: "microsoft/wavlm-large"
+  freeze_feature_extractor: true
+  gradient_checkpointing: true
+  dnn_neurons: 1024
+  dropout: 0.15
+
+data:
+  sample_rate: 16000
+  min_duration: 1.2
+  max_duration: 20.0
+  zenodo_record_id: 8370566
+
+augmentation:
+  enabled: true
+  speeds: [0.95, 1.0, 1.05]
+  spec_augment: true
+  mask_time_prob: 0.05
+  mask_time_length: 10
+  num_time_masks: 2
+
+training:
+  epochs: 12
+  batch_size: 6
+  eval_batch_size: 4
+  grad_accum_steps: 1
+  num_workers: 2
+  fp16: true
+  warmup_steps: 500
+  wavlm_lr: 0.0001
+  head_lr: 1.0
+  head_rho: 0.95
+  head_eps: 1.0e-8
+  newbob_wavlm_factor: 0.9
+  newbob_head_factor: 0.8
+  newbob_improvement_threshold: 0.0025
+  newbob_patient: 0
+  grad_clip: 5.0
+
+decoding:
+  beam_width: 100
+  alpha: 0.5
+  beta: 1.0
+  lm_order: 4

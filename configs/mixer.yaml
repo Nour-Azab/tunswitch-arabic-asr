@@ -1,0 +1,15 @@
+seed: 1234
+
+model:
+  hidden_dim: 512
+  num_layers: 2
+  dropout: 0.15
+  french_ctc_model: "facebook/wav2vec2-large-xlsr-53-french"
+  english_ctc_model: "facebook/wav2vec2-base-960h"
+
+training:
+  batch_size: 8
+  epochs: 15
+  lr: 0.001
+  grad_clip: 5.0
+  fp16: false

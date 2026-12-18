@@ -1,0 +1,10 @@
+torch
+torchaudio
+transformers>=4.40,<5.0
+huggingface_hub
+soundfile
+librosa
+numpy
+pandas
+gradio
+pyctcdecode
