@@ -4,7 +4,7 @@ model:
   hidden_dim: 512
   num_layers: 2
   dropout: 0.15
-  french_ctc_model: "facebook/wav2vec2-large-xlsr-53-french"
+  french_ctc_model: "jonatasgrosman/wav2vec2-large-xlsr-53-french"
   english_ctc_model: "facebook/wav2vec2-base-960h"
 
 training:
