@@ -572,6 +572,7 @@ def _find_audio_root(src_dir: Path, search_root: Path) -> Path:
 def locate_and_prepare_manifests(
     local_manifests_dir: str | Path = "data/manifests",
     search_roots: Tuple[str, ...] = ("/kaggle/input", "/kaggle/working"),
+    stage_audio_to: Optional[str | Path] = None,
 ) -> Optional[Path]:
     """Find pre-built manifests (local or mounted Kaggle input) and rebase audio paths."""
     local_dir = Path(local_manifests_dir)
@@ -603,6 +604,24 @@ def locate_and_prepare_manifests(
                         shutil.copy2(extra_file, local_dir / extra_name)
 
             audio_root = _find_audio_root(src_dir, root_path)
+            if stage_audio_to is not None and str(audio_root).startswith("/kaggle/input"):
+                stage_dir = Path(stage_audio_to)
+                stage_parent = stage_dir.parent if stage_dir.parent.exists() else Path("/tmp")
+                free_bytes = shutil.disk_usage(stage_parent).free
+                if free_bytes >= 6 * (1024**3):
+                    marker = stage_dir / ".staged"
+                    if not marker.exists():
+                        print(f"Staging audio from {audio_root} to local SSD {stage_dir}...")
+                        stage_dir.mkdir(parents=True, exist_ok=True)
+                        shutil.copytree(audio_root, stage_dir, dirs_exist_ok=True)
+                        marker.write_text("ok", encoding="utf-8")
+                    audio_root = stage_dir
+                else:
+                    print(
+                        f"Skipping SSD staging ({free_bytes / (1024**3):.1f} GB free < 6 GB); "
+                        f"reading directly from {audio_root}."
+                    )
+
             stats = rebase_manifest_paths(local_dir, audio_root)
             print(f"Prepared manifests from {src_dir} (audio_root={audio_root}): {stats}")
             return local_dir

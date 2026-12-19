@@ -26,7 +26,8 @@ training:
   batch_size: 6
   eval_batch_size: 4
   grad_accum_steps: 1
-  num_workers: 2
+  num_workers: 4
+  max_hours: 10.5
   fp16: true
   warmup_steps: 500
   wavlm_lr: 0.0001

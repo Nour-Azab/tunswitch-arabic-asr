@@ -15,6 +15,7 @@ from tunswitch.data.prepare import (
     resolve_audio_path,
 )
 from tunswitch.evaluation.error_analysis import classify_word_script
+from tunswitch.preprocessing.augment import speed_to_resample_ratio
 from tunswitch.preprocessing.text import CharTokenizer, has_digits, normalize_text
 from tunswitch.training.scheduler import NewBobScheduler
 
@@ -220,6 +221,10 @@ class TestSchedulerAndDataHelpers(unittest.TestCase):
         for path_str, expected in cases.items():
             with self.subTest(path=path_str):
                 self.assertEqual(_classify_csv(Path(path_str)), expected)
+
+    def test_speed_to_resample_ratio(self) -> None:
+        self.assertEqual(speed_to_resample_ratio(0.95), (19, 20))
+        self.assertEqual(speed_to_resample_ratio(1.05), (21, 20))
 
 
 @unittest.skipUnless(HAS_TORCH and HAS_TRANSFORMERS, "torch and transformers required")

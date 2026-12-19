@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import random
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -47,6 +48,8 @@ class TunSwitchTrainer:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        if self.device.type == "cuda":
+            torch.backends.cudnn.benchmark = True
         self.model = model.to(self.device)
         self.tokenizer = tokenizer
 
@@ -121,7 +124,7 @@ class TunSwitchTrainer:
         self.history = list(payload.get("history", []))
         return int(payload["epoch"]) + 1
 
-    def train_epoch(self, train_loader: DataLoader, epoch: int) -> float:
+    def train_epoch(self, train_loader: DataLoader, epoch: int) -> Tuple[float, float, float]:
         self.model.train()
         if hasattr(train_loader.batch_sampler, "set_epoch"):
             train_loader.batch_sampler.set_epoch(epoch)
@@ -131,8 +134,13 @@ class TunSwitchTrainer:
         self.wavlm_optimizer.zero_grad(set_to_none=True)
         self.head_optimizer.zero_grad(set_to_none=True)
 
+        epoch_start = time.time()
+        data_wait_s = 0.0
+        wait_start = time.time()
+
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}", leave=True)
         for step_idx, batch in enumerate(pbar, start=1):
+            data_wait_s += time.time() - wait_start
             waveforms = batch["waveforms"].to(self.device, non_blocking=True)
             attention_mask = batch["attention_mask"].to(self.device, non_blocking=True)
             waveform_lengths = batch["waveform_lengths"].to(self.device, non_blocking=True)
@@ -188,8 +196,11 @@ class TunSwitchTrainer:
                 loss=f"{total_loss / max(1, steps_counted):.3f}",
                 step=self.global_step,
             )
+            wait_start = time.time()
 
-        return total_loss / max(1, steps_counted)
+        epoch_s = max(1e-6, time.time() - epoch_start)
+        data_pct = 100.0 * data_wait_s / epoch_s
+        return total_loss / max(1, steps_counted), epoch_s, data_pct
 
     @torch.no_grad()
     def evaluate(self, dev_loader: DataLoader) -> Dict[str, float]:
@@ -238,12 +249,19 @@ class TunSwitchTrainer:
         resume_from: Optional[str | Path] = None,
     ) -> pd.DataFrame:
         epochs = int(self.tcfg["epochs"])
+        max_hours_raw = self.tcfg.get("max_hours", None)
+        max_hours = float(max_hours_raw) if max_hours_raw is not None else None
+        fit_start = time.time()
+        epoch_durations: List[float] = []
+
         start_epoch = 1
         if resume_from is not None and Path(resume_from).exists():
+            print(f"Resuming training from {resume_from}...")
             start_epoch = self.load_checkpoint(resume_from)
 
         for epoch in range(start_epoch, epochs + 1):
-            train_loss = self.train_epoch(train_loader, epoch)
+            train_loss, epoch_s, data_pct = self.train_epoch(train_loader, epoch)
+            epoch_durations.append(epoch_s)
             dev_metrics = self.evaluate(dev_loader)
             dev_wer = dev_metrics["wer"]
 
@@ -261,6 +279,8 @@ class TunSwitchTrainer:
                 "dev_cer": round(dev_metrics["cer"], 4),
                 "wavlm_lr": self.wavlm_scheduler.lr,
                 "head_lr": self.head_scheduler.lr,
+                "epoch_min": round(epoch_s / 60.0, 2),
+                "data_pct": round(data_pct, 1),
             }
             self.history.append(row)
             pd.DataFrame(self.history).to_csv(self.output_dir / "history.csv", index=False)
@@ -274,8 +294,20 @@ class TunSwitchTrainer:
                 f"[Epoch {epoch}/{epochs}] train_loss={train_loss:.4f} "
                 f"val_loss={dev_metrics['val_loss']:.4f} "
                 f"dev_wer={dev_wer * 100:.2f}% dev_cer={dev_metrics['cer'] * 100:.2f}% "
-                f"(best={self.best_dev_wer * 100:.2f}%)"
+                f"(best={self.best_dev_wer * 100:.2f}%) | "
+                f"time={epoch_s / 60.0:.1f}m (data_wait={data_pct:.1f}%)"
             )
+
+            if max_hours is not None and epoch < epochs:
+                elapsed_h = (time.time() - fit_start) / 3600.0
+                est_next_h = (sum(epoch_durations) / len(epoch_durations)) / 3600.0
+                if elapsed_h + est_next_h > max_hours:
+                    print(
+                        f"Clean-stop guard: elapsed={elapsed_h:.2f}h + est_next={est_next_h:.2f}h "
+                        f"> max_hours={max_hours:.2f}h. Saved latest.pt at epoch {epoch}; "
+                        f"attach this notebook's output to resume from epoch {epoch + 1}."
+                    )
+                    break
 
         return pd.DataFrame(self.history)
 

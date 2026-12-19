@@ -2,16 +2,34 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 import random
-from typing import Optional, Sequence
+from typing import Any, Dict, Optional, Sequence, Tuple
 
-import torch
-import torch.nn as nn
-import torchaudio
+try:
+    import torch
+    import torch.nn as nn
+    import torchaudio
+except ImportError:  # pragma: no cover - allows importing pure helpers without torch
+    torch = None  # type: ignore[assignment]
+    nn = None  # type: ignore[assignment]
+    torchaudio = None  # type: ignore[assignment]
+
+_BaseModule = nn.Module if nn is not None else object
+
+
+def speed_to_resample_ratio(speed: float, max_denominator: int = 25) -> Tuple[int, int]:
+    """Return compact ``(orig_freq, new_freq)`` integer ratio approximating ``1 / speed``.
+
+    For example, ``0.95 -> (19, 20)`` and ``1.05 -> (21, 20)`` so ``torchaudio`` builds
+    a tiny ~20-phase polyphase filter instead of an 8,421-phase filter from ``16000/16842``.
+    """
+    frac = Fraction(1.0 / float(speed)).limit_denominator(max_denominator)
+    return int(frac.denominator), int(frac.numerator)
 
 
 class SpeedPerturb:
-    """Randomly resample a 1D waveform to simulate speed perturbation (e.g. 95/100/105%)."""
+    """Fast polyphase speed perturbation (e.g. 95/100/105%) with cached resamplers."""
 
     def __init__(
         self,
@@ -22,22 +40,26 @@ class SpeedPerturb:
         self.speeds = [float(s) for s in speeds]
         if not self.speeds:
             raise ValueError("speeds must contain at least one factor")
+        self._resamplers: Dict[float, Any] = {}
 
-    def __call__(self, waveform: torch.Tensor) -> torch.Tensor:
+    def _get_resampler(self, speed: float) -> Any:
+        if speed not in self._resamplers:
+            orig_f, new_f = speed_to_resample_ratio(speed)
+            self._resamplers[speed] = torchaudio.transforms.Resample(
+                orig_freq=orig_f,
+                new_freq=new_f,
+            )
+        return self._resamplers[speed]
+
+    def __call__(self, waveform: Any) -> Any:
         speed = random.choice(self.speeds)
         if abs(speed - 1.0) < 1e-6:
             return waveform
-        # Resampling from sample_rate to round(sample_rate / speed) compresses duration by 1/speed.
-        target_freq = max(1000, int(round(self.sample_rate / speed)))
-        perturbed = torchaudio.functional.resample(
-            waveform.unsqueeze(0),
-            orig_freq=self.sample_rate,
-            new_freq=target_freq,
-        )
-        return perturbed.squeeze(0).contiguous()
+        resampler = self._get_resampler(speed)
+        return resampler(waveform.unsqueeze(0)).squeeze(0).contiguous()
 
 
-class SpecAugmentTimeMask(nn.Module):
+class SpecAugmentTimeMask(_BaseModule):
     """Apply random contiguous time masking over encoder features ``(B, T, C)`` during training."""
 
     def __init__(
@@ -53,9 +75,9 @@ class SpecAugmentTimeMask(nn.Module):
 
     def forward(
         self,
-        features: torch.Tensor,
-        output_lengths: Optional[torch.Tensor] = None,
-    ) -> torch.Tensor:
+        features: Any,
+        output_lengths: Optional[Any] = None,
+    ) -> Any:
         if not self.training or self.num_time_masks <= 0 or self.mask_time_length <= 0:
             return features
 
