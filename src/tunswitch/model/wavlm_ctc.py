@@ -163,7 +163,9 @@ class TunSwitchWavLMCTC(nn.Module):
         )
         if self.spec_aug is not None and self.training:
             features = self.spec_aug(features, output_lengths=output_lengths)
-        logits = self.head(features)
+        # Run dense BatchNorm/CTC head strictly in float32 to prevent fp16 overflows.
+        with torch.amp.autocast("cuda", enabled=False):
+            logits = self.head(features.float())
         return logits, output_lengths
 
     def save_pretrained(

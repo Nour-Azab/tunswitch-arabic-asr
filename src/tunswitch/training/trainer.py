@@ -166,6 +166,7 @@ class TunSwitchTrainer:
             if not torch.isfinite(loss):
                 self.wavlm_optimizer.zero_grad(set_to_none=True)
                 self.head_optimizer.zero_grad(set_to_none=True)
+                wait_start = time.time()
                 continue
 
             scaled_loss = loss / self.grad_accum_steps
@@ -179,11 +180,22 @@ class TunSwitchTrainer:
                 self.scaler.unscale_(self.head_optimizer)
                 if self.global_step >= self.warmup_steps:
                     self.scaler.unscale_(self.wavlm_optimizer)
-                    nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                    total_norm = nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                    if not torch.isfinite(total_norm):
+                        self.scaler.update()
+                        self.wavlm_optimizer.zero_grad(set_to_none=True)
+                        self.head_optimizer.zero_grad(set_to_none=True)
+                        wait_start = time.time()
+                        continue
                     self.scaler.step(self.wavlm_optimizer)
                 else:
                     self.wavlm_optimizer.zero_grad(set_to_none=True)
-                    nn.utils.clip_grad_norm_(self.model.head.parameters(), self.grad_clip)
+                    total_norm = nn.utils.clip_grad_norm_(self.model.head.parameters(), self.grad_clip)
+                    if not torch.isfinite(total_norm):
+                        self.scaler.update()
+                        self.head_optimizer.zero_grad(set_to_none=True)
+                        wait_start = time.time()
+                        continue
 
                 self.scaler.step(self.head_optimizer)
                 self.scaler.update()
@@ -247,23 +259,53 @@ class TunSwitchTrainer:
         train_loader: DataLoader,
         dev_loader: DataLoader,
         resume_from: Optional[str | Path] = None,
+        start_epoch_offset: int = 0,
+        initial_history: Optional[List[Dict[str, Any]]] = None,
+        init_best_dev_wer: Optional[float] = None,
     ) -> pd.DataFrame:
         epochs = int(self.tcfg["epochs"])
+        total_display_epochs = start_epoch_offset + epochs
         max_hours_raw = self.tcfg.get("max_hours", None)
         max_hours = float(max_hours_raw) if max_hours_raw is not None else None
         fit_start = time.time()
         epoch_durations: List[float] = []
+
+        if initial_history:
+            self.history = list(initial_history)
+            if self.history and "global_step" in self.history[-1]:
+                self.global_step = max(self.global_step, int(self.history[-1]["global_step"]))
+        if init_best_dev_wer is not None:
+            self.best_dev_wer = float(init_best_dev_wer)
+            self.wavlm_scheduler.best_metric = float(init_best_dev_wer)
+            self.head_scheduler.best_metric = float(init_best_dev_wer)
 
         start_epoch = 1
         if resume_from is not None and Path(resume_from).exists():
             print(f"Resuming training from {resume_from}...")
             start_epoch = self.load_checkpoint(resume_from)
 
-        for epoch in range(start_epoch, epochs + 1):
+        for local_epoch in range(start_epoch, epochs + 1):
+            epoch = start_epoch_offset + local_epoch
             train_loss, epoch_s, data_pct = self.train_epoch(train_loader, epoch)
             epoch_durations.append(epoch_s)
             dev_metrics = self.evaluate(dev_loader)
             dev_wer = dev_metrics["wer"]
+
+            if (train_loss == 0.0) or (dev_metrics["val_loss"] == 0.0 and dev_wer >= 0.99):
+                best_weights = self.output_dir / "best_model" / "model.pt"
+                if best_weights.exists():
+                    print(
+                        f"[Epoch {epoch}/{total_display_epochs}] Detected NaN collapse "
+                        f"(train_loss={train_loss:.4f}, val_loss={dev_metrics['val_loss']:.4f}); "
+                        "reloading best_model and halving learning rates."
+                    )
+                    state = torch.load(best_weights, map_location=self.device, weights_only=True)
+                    self.model.load_state_dict(state, strict=True)
+                    self.wavlm_scheduler.lr *= 0.5
+                    self.head_scheduler.lr *= 0.5
+                    self.wavlm_scheduler.apply_to(self.wavlm_optimizer)
+                    self.head_scheduler.apply_to(self.head_optimizer)
+                    continue
 
             self.wavlm_scheduler.step(dev_wer)
             self.head_scheduler.step(dev_wer)
@@ -285,20 +327,20 @@ class TunSwitchTrainer:
             self.history.append(row)
             pd.DataFrame(self.history).to_csv(self.output_dir / "history.csv", index=False)
 
-            self._save_checkpoint("latest.pt", epoch)
+            self._save_checkpoint("latest.pt", local_epoch)
             if dev_wer < self.best_dev_wer:
                 self.best_dev_wer = dev_wer
                 self.model.save_pretrained(self.output_dir / "best_model", tokenizer=self.tokenizer)
 
             print(
-                f"[Epoch {epoch}/{epochs}] train_loss={train_loss:.4f} "
+                f"[Epoch {epoch}/{total_display_epochs}] train_loss={train_loss:.4f} "
                 f"val_loss={dev_metrics['val_loss']:.4f} "
                 f"dev_wer={dev_wer * 100:.2f}% dev_cer={dev_metrics['cer'] * 100:.2f}% "
                 f"(best={self.best_dev_wer * 100:.2f}%) | "
                 f"time={epoch_s / 60.0:.1f}m (data_wait={data_pct:.1f}%)"
             )
 
-            if max_hours is not None and epoch < epochs:
+            if max_hours is not None and local_epoch < epochs:
                 elapsed_h = (time.time() - fit_start) / 3600.0
                 est_next_h = (sum(epoch_durations) / len(epoch_durations)) / 3600.0
                 if elapsed_h + est_next_h > max_hours:
