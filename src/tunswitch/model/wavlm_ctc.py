@@ -212,6 +212,7 @@ class TunSwitchWavLMCTC(nn.Module):
         )
         state = torch.load(model_dir / "model.pt", map_location=map_location, weights_only=True)
         model.load_state_dict(state, strict=True)
+        model = model.to(map_location)
         vocab_path = model_dir / "vocab.json"
         tokenizer = CharTokenizer.load(vocab_path) if vocab_path.exists() else None
         return model, tokenizer
