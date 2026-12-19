@@ -594,6 +594,10 @@ def locate_and_prepare_manifests(
             if not (src_dir / "vocab.json").exists():
                 continue
 
+            audio_root = _find_audio_root(src_dir, root_path)
+            if not any(audio_root.rglob("*.wav")):
+                continue
+
             if src_dir.resolve() != local_dir.resolve():
                 local_dir.mkdir(parents=True, exist_ok=True)
                 for item in src_dir.glob("*.csv"):
@@ -603,7 +607,6 @@ def locate_and_prepare_manifests(
                     if extra_file.exists():
                         shutil.copy2(extra_file, local_dir / extra_name)
 
-            audio_root = _find_audio_root(src_dir, root_path)
             if stage_audio_to is not None and str(audio_root).startswith("/kaggle/input"):
                 stage_dir = Path(stage_audio_to)
                 stage_parent = stage_dir.parent if stage_dir.parent.exists() else Path("/tmp")
