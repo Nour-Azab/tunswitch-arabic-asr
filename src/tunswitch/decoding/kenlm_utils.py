@@ -36,6 +36,28 @@ def train_kenlm_arpa(
     return out_arpa
 
 
+def arpa_to_binary(
+    arpa_path: str | Path,
+    build_binary_bin: str = "build_binary",
+) -> Path:
+    """Convert a KenLM ``.arpa`` file to ``.bin`` for fast loading, falling back to ``.arpa``."""
+    in_arpa = Path(arpa_path)
+    out_bin = in_arpa.with_suffix(".bin")
+    if out_bin.exists() and out_bin.stat().st_size > 0:
+        return out_bin
+    exe = shutil.which(build_binary_bin)
+    if exe is None:
+        print(f"Warning: {build_binary_bin!r} not found on PATH; using {in_arpa.name} directly.")
+        return in_arpa
+    proc = subprocess.run([exe, str(in_arpa), str(out_bin)], capture_output=True, text=True)
+    if proc.returncode != 0 or not out_bin.exists():
+        print(f"Warning: build_binary failed for {in_arpa.name}; using .arpa directly.")
+        if out_bin.exists():
+            out_bin.unlink()
+        return in_arpa
+    return out_bin
+
+
 def tune_lm_hyperparams(
     log_probs_list: Sequence[Any],
     references: Sequence[str],
