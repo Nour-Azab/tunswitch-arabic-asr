@@ -32,6 +32,54 @@ def greedy_decode(
     return results
 
 
+def load_unigrams_from_arpa(arpa_path: str | Path) -> List[str]:
+    """Parse word unigrams from a KenLM ``.arpa`` file's ``\\1-grams:`` section."""
+    unigrams: List[str] = []
+    in_unigrams = False
+    skip_tokens = {"<unk>", "<s>", "</s>"}
+    with Path(arpa_path).open("r", encoding="utf-8", errors="ignore") as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("\\"):
+                if line.startswith("\\1-grams:"):
+                    in_unigrams = True
+                    continue
+                if in_unigrams:
+                    break
+                continue
+            if not in_unigrams:
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                parts = line.split()
+            if len(parts) >= 2:
+                word = parts[1].strip()
+                if word and word not in skip_tokens:
+                    unigrams.append(word)
+    return unigrams
+
+
+def _resolve_unigrams(kenlm_path: Optional[str]) -> Optional[List[str]]:
+    if not kenlm_path:
+        return None
+    lm_path = Path(kenlm_path)
+    if lm_path.suffix.lower() != ".bin":
+        return None
+    unigrams_txt = lm_path.with_suffix(".unigrams.txt")
+    if unigrams_txt.exists():
+        return [
+            ln.strip()
+            for ln in unigrams_txt.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if ln.strip()
+        ]
+    sibling_arpa = lm_path.with_suffix(".arpa")
+    if sibling_arpa.exists():
+        return load_unigrams_from_arpa(sibling_arpa)
+    return None
+
+
 class BeamCTCDecoder:
     """Wrapper around ``pyctcdecode`` supporting optional KenLM n-gram rescoring."""
 
@@ -41,6 +89,7 @@ class BeamCTCDecoder:
         kenlm_model_path: Optional[str | Path] = None,
         alpha: float = 0.5,
         beta: float = 1.0,
+        unigrams: Optional[Sequence[str]] = None,
     ) -> None:
         from pyctcdecode import build_ctcdecoder
 
@@ -48,9 +97,13 @@ class BeamCTCDecoder:
         self.kenlm_model_path = str(kenlm_model_path) if kenlm_model_path else None
         self.alpha = float(alpha)
         self.beta = float(beta)
+        resolved_unigrams = (
+            list(unigrams) if unigrams is not None else _resolve_unigrams(self.kenlm_model_path)
+        )
         self.decoder = build_ctcdecoder(
             labels=tokenizer.pyctcdecode_labels(),
             kenlm_model_path=self.kenlm_model_path,
+            unigrams=resolved_unigrams,
             alpha=self.alpha,
             beta=self.beta,
         )

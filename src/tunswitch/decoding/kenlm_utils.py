@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
-from tunswitch.decoding.ctc_decode import BeamCTCDecoder
+from tunswitch.decoding.ctc_decode import BeamCTCDecoder, load_unigrams_from_arpa
 from tunswitch.evaluation.metrics import compute_asr_metrics
 from tunswitch.preprocessing.text import CharTokenizer
 
@@ -43,6 +43,11 @@ def arpa_to_binary(
     """Convert a KenLM ``.arpa`` file to ``.bin`` for fast loading, falling back to ``.arpa``."""
     in_arpa = Path(arpa_path)
     out_bin = in_arpa.with_suffix(".bin")
+    unigrams_txt = in_arpa.with_suffix(".unigrams.txt")
+    if not unigrams_txt.exists() and in_arpa.exists():
+        unigrams = load_unigrams_from_arpa(in_arpa)
+        if unigrams:
+            unigrams_txt.write_text("\n".join(unigrams) + "\n", encoding="utf-8")
     if out_bin.exists() and out_bin.stat().st_size > 0:
         return out_bin
     exe = shutil.which(build_binary_bin)

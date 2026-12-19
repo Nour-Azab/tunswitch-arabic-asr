@@ -39,7 +39,7 @@ except ImportError:
 SR = 16_000
 IN_KAGGLE = Path("/kaggle").exists()
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-HF_REPO_ID = os.environ.get("HF_REPO_ID", "YOUR_HF_USERNAME/tunswitch-wavlm-ctc")
+HF_REPO_ID = os.environ.get("HF_REPO_ID", "Nour-Azab/tunswitch-wavlm-ctc")
 MODEL_DIR_ENV = os.environ.get("MODEL_DIR", "")
 LM_DIR_ENV = os.environ.get("LM_DIR", "")
 

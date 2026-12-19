@@ -2,6 +2,11 @@
 
 Implementation of **Ben Abdallah, Kabboudi, Kanoun & Zaiem, "Leveraging Data Collection and Unsupervised Learning for Code-Switched Tunisian Arabic Automatic Speech Recognition," *IEEE ICASSP*, 2024** for Phase 2 of the *Speech Recognition Systems* course project.
 
+| Resource | Link |
+|---|---|
+| GitHub Repository | https://github.com/Nour-Azab/tunswitch-arabic-asr |
+| Trained Weights & LMs (Hugging Face Hub) | https://huggingface.co/Nour-Azab/tunswitch-wavlm-ctc |
+
 ## Architecture Overview
 
 - **Stage 1 (Core Model):** `microsoft/wavlm-large` encoder (frozen CNN front-end, gradient checkpointing) + 3-layer dense head (`Linear 1024 -> BatchNorm1d -> LeakyReLU -> Dropout 0.15`) run in `float32` + linear CTC projection over **77 symbols** (Arabic + Tunisian `ڨ` + Latin/French), trained in pure PyTorch + Hugging Face Transformers (without SpeechBrain).
@@ -93,7 +98,7 @@ tests/
 ```bash
 pip install -r app/requirements.txt
 pip install -e . --no-deps
-HF_REPO_ID=<your-hf-username>/tunswitch-wavlm-ctc python app/app.py
+python app/app.py
 ```
 
 ## References

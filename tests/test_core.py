@@ -14,6 +14,7 @@ from tunswitch.data.prepare import (
     rebase_manifest_paths,
     resolve_audio_path,
 )
+from tunswitch.decoding.ctc_decode import load_unigrams_from_arpa
 from tunswitch.evaluation.error_analysis import classify_word_script
 from tunswitch.preprocessing.augment import speed_to_resample_ratio
 from tunswitch.preprocessing.text import CharTokenizer, has_digits, normalize_text
@@ -225,6 +226,26 @@ class TestSchedulerAndDataHelpers(unittest.TestCase):
     def test_speed_to_resample_ratio(self) -> None:
         self.assertEqual(speed_to_resample_ratio(0.95), (19, 20))
         self.assertEqual(speed_to_resample_ratio(1.05), (21, 20))
+
+    def test_load_unigrams_from_arpa(self) -> None:
+        sample_arpa = (
+            "\\data\\\n"
+            "ngram 1=5\n"
+            "ngram 2=1\n\n"
+            "\\1-grams:\n"
+            "-5.0\t<unk>\t0\n"
+            "0\t<s>\t-0.1\n"
+            "-1.2\t</s>\t0\n"
+            "-2.3\tمرحبا\t-0.2\n"
+            "-2.5\tbonjour\t-0.1\n\n"
+            "\\2-grams:\n"
+            "-0.5\tمرحبا bonjour\n\n"
+            "\\end\\\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            arpa_file = Path(tmp) / "tiny.arpa"
+            arpa_file.write_text(sample_arpa, encoding="utf-8")
+            self.assertEqual(load_unigrams_from_arpa(arpa_file), ["مرحبا", "bonjour"])
 
 
 @unittest.skipUnless(HAS_TORCH and HAS_TRANSFORMERS, "torch and transformers required")
