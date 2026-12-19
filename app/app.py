@@ -44,6 +44,7 @@ MODEL_DIR_ENV = os.environ.get("MODEL_DIR", "")
 LM_DIR_ENV = os.environ.get("LM_DIR", "")
 
 DECODING_MODES = [
+    "Beam + CS-Enriched LM (Best)",
     "Beam + Out-domain LM",
     "Beam + In-domain LM",
     "Beam (No LM)",
@@ -85,17 +86,26 @@ def _find_lm_paths(model_dir: Path) -> Dict[str, Optional[Path]]:
     if LM_DIR_ENV:
         search_roots.insert(0, Path(LM_DIR_ENV))
 
-    found: Dict[str, Optional[Path]] = {"indomain": None, "outdomain": None}
-    for key, filename in (("indomain", "indomain.arpa"), ("outdomain", "outdomain.arpa")):
-        for root in search_roots:
-            cand = root / filename
-            if cand.exists():
-                found[key] = cand
+    lm_files = {
+        "cs_enriched": ("pluslanguages_everything.bin", "pluslanguages_everything.arpa"),
+        "outdomain": ("outdomain.bin", "outdomain.arpa"),
+        "indomain": ("indomain.bin", "indomain.arpa"),
+    }
+    found: Dict[str, Optional[Path]] = {k: None for k in lm_files}
+    for key, filenames in lm_files.items():
+        for filename in filenames:
+            for root in search_roots:
+                cand = root / filename
+                if cand.exists():
+                    found[key] = cand
+                    break
+            if found[key] is not None:
                 break
-        if found[key] is None and IN_KAGGLE:
-            hits = glob.glob(f"/kaggle/**/{filename}", recursive=True)
-            if hits:
-                found[key] = Path(hits[0])
+            if IN_KAGGLE:
+                hits = glob.glob(f"/kaggle/**/{filename}", recursive=True)
+                if hits:
+                    found[key] = Path(hits[0])
+                    break
     return found
 
 
@@ -119,14 +129,14 @@ def _load_resources() -> None:
 
     try:
         decoders["Beam (No LM)"] = BeamCTCDecoder(tokenizer=tokenizer, kenlm_model_path=None)
-        if lm_paths["indomain"] is not None:
-            decoders["Beam + In-domain LM"] = BeamCTCDecoder(
+        if lm_paths["cs_enriched"] is not None:
+            decoders["Beam + CS-Enriched LM (Best)"] = BeamCTCDecoder(
                 tokenizer=tokenizer,
-                kenlm_model_path=lm_paths["indomain"],
+                kenlm_model_path=lm_paths["cs_enriched"],
                 alpha=0.5,
                 beta=1.0,
             )
-            notes.append(f"in-domain LM: `{lm_paths['indomain'].name}`")
+            notes.append(f"CS-enriched LM: `{lm_paths['cs_enriched'].name}`")
         if lm_paths["outdomain"] is not None:
             decoders["Beam + Out-domain LM"] = BeamCTCDecoder(
                 tokenizer=tokenizer,
@@ -135,11 +145,19 @@ def _load_resources() -> None:
                 beta=1.0,
             )
             notes.append(f"out-domain LM: `{lm_paths['outdomain'].name}`")
+        if lm_paths["indomain"] is not None:
+            decoders["Beam + In-domain LM"] = BeamCTCDecoder(
+                tokenizer=tokenizer,
+                kenlm_model_path=lm_paths["indomain"],
+                alpha=0.5,
+                beta=1.0,
+            )
+            notes.append(f"in-domain LM: `{lm_paths['indomain'].name}`")
     except Exception as exc:
         notes.append(f"KenLM/pyctcdecode unavailable ({exc}); using greedy fallback")
 
     _STATE["decoders"] = decoders
-    _STATE["lm_status"] = ", ".join(notes) if notes else "Greedy only (no .arpa LM files found)"
+    _STATE["lm_status"] = ", ".join(notes) if notes else "Greedy only (no .bin/.arpa LM files found)"
 
 
 def _discover_examples() -> List[List[str]]:
@@ -223,7 +241,7 @@ with gr.Blocks(title="TunSwitch Code-Switched Tunisian ASR") as demo:
             audio_in = gr.Audio(sources=["upload", "microphone"], type="filepath", label="Audio Input")
             mode_dd = gr.Dropdown(
                 choices=DECODING_MODES,
-                value="Beam + Out-domain LM",
+                value="Beam + CS-Enriched LM (Best)",
                 label="Beam / Language Model Mode",
             )
             beam_slider = gr.Slider(
@@ -253,6 +271,10 @@ with gr.Blocks(title="TunSwitch Code-Switched Tunisian ASR") as demo:
         fn=transcribe,
         inputs=[audio_in, mode_dd, beam_slider],
         outputs=[greedy_out, beam_out, top3_out, status_md],
+    )
+    gr.Markdown(
+        "*Stage 1 test WER (beam + CS-enriched 4-gram KenLM): "
+        "**TunSwitch TO 39.29%** (CER 14.21%) · **TunSwitch CS 38.25%** (CER 14.78%).*"
     )
 
 
