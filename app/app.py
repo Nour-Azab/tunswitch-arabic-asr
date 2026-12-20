@@ -273,8 +273,9 @@ with gr.Blocks(title="TunSwitch Code-Switched Tunisian ASR") as demo:
         outputs=[greedy_out, beam_out, top3_out, status_md],
     )
     gr.Markdown(
-        "*Stage 1 test WER (beam + CS-enriched 4-gram KenLM): "
-        "**TunSwitch TO 39.29%** (CER 14.21%) · **TunSwitch CS 38.25%** (CER 14.78%).*"
+        "*Test WER (beam + CS-enriched 4-gram KenLM): "
+        "**TunSwitch TO 33.26%** (CER 12.64%) · "
+        "**TunSwitch CS 36.03%** Stage 1 / **35.73%** Stage 2 Mixer (CER 13.58%).*"
     )
 
 

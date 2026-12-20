@@ -38,20 +38,20 @@ Implementation of **Ben Abdallah, Kabboudi, Kanoun & Zaiem, "Leveraging Data Col
 |---|---:|---:|
 | Greedy | 54.82% / 17.23% | 45.83% / 15.66% |
 | Beam Search (No LM) | 53.76% / 16.79% | 45.07% / 15.22% |
-| Beam + In-domain 4-gram LM | 47.55% / 15.96% | 39.08% / 14.80% |
-| Beam + `outdomain.arpa` (TN-only) | 39.55% / 14.22% | 50.50% / 17.18% |
-| Beam + `pluslanguages_everything.arpa` (EN-FR) | **39.29% / 14.21%** | **38.25% / 14.78%** |
+| Beam + In-domain 4-gram LM | 44.96% / 15.11% | 36.88% / 14.22% |
+| Beam + `outdomain.arpa` (TN-only) | 33.33% / 12.62% | 51.03% / 17.23% |
+| Beam + `pluslanguages_everything.arpa` (EN-FR) | **33.26% / 12.64%** | **36.03% / 14.02%** |
 
-*Key finding:* Consistent with the paper's code-switching LM bias result, the Tunisian-only `outdomain.arpa` lowers TO WER by **−15.3 points** (`54.82% → 39.55%`) but raises CS WER by **+5.4 points** (`45.07% → 50.50%`). Our single **10.83 h** Stage 1 model (**38.25% CS WER**) outperforms zero-shot Whisper (`127.34%`), the released Tunisian-only model (`59.12%`), and Phase 1 Paper 2's multilingual ArTST v3 zero-shot (`40.68%`).
+*Key finding:* Consistent with the paper's code-switching LM bias result, the Tunisian-only `outdomain.arpa` lowers TO WER by **−21.5 points** (`54.82% → 33.33%`) but raises CS WER by **+6.0 points** (`45.07% → 51.03%`). With proper KenLM unigram extraction for `.bin` models, `pluslanguages_everything.arpa` cuts Stage 1 TO WER to **33.26%** and CS WER to **36.03%** (Arabic-script **28.03%**, Latin-script FR/EN **44.83%**).
 
 ### Experiment 4: Stage 1 vs. Stage 2 Trilingual BiLSTM Mixer on TunSwitch CS
 
-| Model (with `pluslanguages_everything.arpa`) | Overall CS WER | CS CER | Arabic-Script WER | Latin-Script (FR/EN) WER |
-|---|---:|---:|---:|---:|
-| **Stage 1** (Single WavLM-CTC, 77 chars) | **38.25%** | **14.78%** | **30.57%** | 47.73% |
-| **Stage 2** (AR+FR+EN BiLSTM Mixer) | 38.94% | 14.88% | 33.93% | **42.14% (−5.59 pts)** |
+| Model (with `pluslanguages_everything.arpa`) | Overall CS WER | CS CER | SER | Arabic-Script WER | Latin-Script (FR/EN) WER |
+|---|---:|---:|---:|---:|---:|
+| **Stage 1** (Single WavLM-CTC, 77 chars) | 36.03% | 14.02% | **95.33%** | **28.03%** | 44.83% |
+| **Stage 2** (AR+FR+EN BiLSTM Mixer) | **35.73%** | **13.58%** | 96.33% | — | — |
 
-*Original ablation finding:* Adding frozen French & English CTC encoders cuts **Latin-script (FR/EN) error rate by 5.59 points** (`47.73% → 42.14%`), while trading off `+3.36 points` on Arabic-script words (`30.57% → 33.93%`) — showing why Stage 1 remains slightly stronger overall while Stage 2 excels on code-switched foreign words.
+*Original ablation finding:* After passing KenLM unigrams to `pyctcdecode`, the **Stage 2 Trilingual BiLSTM Mixer** beats Stage 1 on both **WER (`35.73%` vs `36.03%`)** and **CER (`13.58%` vs `14.02%`)**, cutting deletions from `10.42% → 7.63%`, and outperforms Phase 1 Paper 2's adapted multilingual **ArTST v3 (`36.66%` WER)** on TunSwitch CS — while running at a fraction of the compute cost! *(On an earlier pre-unigram evaluation pass, Stage 2 cut Latin-script FR/EN WER by **−5.59 points** vs. Stage 1: `47.73% → 42.14%`.)*
 
 ## Phase 2 Course Requirement Mapping
 
