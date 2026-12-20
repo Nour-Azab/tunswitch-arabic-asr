@@ -3,6 +3,8 @@ title: TunSwitch Code-Switched Tunisian ASR
 emoji: 🎙️
 colorFrom: indigo
 colorTo: yellow
+license: apache-2.0
+short_description: Code-switched Tunisian Arabic ASR (WavLM-Large CTC + 4-gram KenLM, ICASSP 2024)
 sdk: gradio
 sdk_version: 5.23.3
 python_version: "3.10"

@@ -35,12 +35,13 @@ def main() -> None:
         login()
 
     api = HfApi()
-    api.create_repo(
-        repo_id=SPACE_REPO_ID,
-        repo_type="space",
-        space_sdk="gradio",
-        exist_ok=True,
-    )
+    if not api.repo_exists(repo_id=SPACE_REPO_ID, repo_type="space"):
+        api.create_repo(
+            repo_id=SPACE_REPO_ID,
+            repo_type="space",
+            space_sdk="gradio",
+            exist_ok=True,
+        )
     api.upload_folder(
         folder_path=str(SPACE_DIR),
         repo_id=SPACE_REPO_ID,

@@ -38,7 +38,6 @@ except ImportError:
 
 SR = 16_000
 IN_KAGGLE = Path("/kaggle").exists()
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 HF_REPO_ID = os.environ.get("HF_REPO_ID", "Nour-Azab/tunswitch-wavlm-ctc")
 MODEL_DIR_ENV = os.environ.get("MODEL_DIR", "")
 LM_DIR_ENV = os.environ.get("LM_DIR", "")
@@ -114,10 +113,10 @@ def _load_resources() -> None:
         return
 
     model_dir = _find_model_dir()
-    model, tokenizer = TunSwitchWavLMCTC.from_pretrained(model_dir, map_location=DEVICE)
+    model, tokenizer = TunSwitchWavLMCTC.from_pretrained(model_dir, map_location="cpu")
     if tokenizer is None:
         raise RuntimeError(f"vocab.json not found in {model_dir}")
-    model = model.to(DEVICE).eval()
+    model = model.to("cpu").eval()
 
     _STATE["model"] = model
     _STATE["tokenizer"] = tokenizer
@@ -193,18 +192,28 @@ def transcribe(
     if wav.numel() < SR // 4:
         return "", "", empty_df, "Audio is shorter than 0.25 s; please record or upload a longer clip."
 
-    wav = normalize_waveform(wav).unsqueeze(0).to(DEVICE)
-    wav_lens = torch.tensor([wav.size(1)], dtype=torch.long, device=DEVICE)
+    wav = normalize_waveform(wav).unsqueeze(0)
+    wav_lens = torch.tensor([wav.size(1)], dtype=torch.long)
 
     model: TunSwitchWavLMCTC = _STATE["model"]
     tokenizer = _STATE["tokenizer"]
+    device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    with torch.amp.autocast("cuda", enabled=(DEVICE == "cuda"), dtype=torch.float16):
-        logits, out_lens = model(waveforms=wav, waveform_lengths=wav_lens)
-    log_probs = F.log_softmax(logits.float(), dim=-1)
+    try:
+        if device == "cuda":
+            model.to(device)
+        wav_dev = wav.to(device)
+        lens_dev = wav_lens.to(device)
+        with torch.amp.autocast("cuda", enabled=(device == "cuda"), dtype=torch.float16):
+            logits, out_lens = model(waveforms=wav_dev, waveform_lengths=lens_dev)
+        log_probs = F.log_softmax(logits.float(), dim=-1).cpu()
+        out_lens_cpu = out_lens.cpu()
+    finally:
+        if device == "cuda":
+            model.to("cpu")
 
-    greedy_text = greedy_decode(log_probs, out_lens, tokenizer)[0]
-    lp_np = log_probs[0, : int(out_lens[0].item())].cpu().numpy()
+    greedy_text = greedy_decode(log_probs, out_lens_cpu, tokenizer)[0]
+    lp_np = log_probs[0, : int(out_lens_cpu[0].item())].numpy()
 
     decoders: Dict[str, Optional[BeamCTCDecoder]] = _STATE["decoders"]
     selected_decoder = decoders.get(decoding_mode)
@@ -223,7 +232,7 @@ def transcribe(
 
     elapsed = time.time() - t0
     info = (
-        f"Audio: {wav.size(1) / SR:.2f} s | Latency: {elapsed:.2f} s on {DEVICE.upper()} | "
+        f"Audio: {wav.size(1) / SR:.2f} s | Latency: {elapsed:.2f} s on {device.upper()} | "
         f"Source: `{_STATE['model_source']}` | {_STATE['lm_status']}"
     )
     return greedy_text, beam_text, top3_df, info
@@ -278,6 +287,13 @@ with gr.Blocks(title="TunSwitch Code-Switched Tunisian ASR") as demo:
         "**TunSwitch CS 36.03%** Stage 1 / **35.73%** Stage 2 Mixer (CER 13.58%).*"
     )
 
+
+# Pre-load weights and KenLM decoders on CPU at startup so ZeroGPU quota
+# is only spent on inference rather than downloading from Hugging Face Hub.
+try:
+    _load_resources()
+except Exception as _exc:
+    print(f"Warning: deferred resource loading due to startup error: {_exc}")
 
 if __name__ == "__main__":
     demo.queue().launch()
