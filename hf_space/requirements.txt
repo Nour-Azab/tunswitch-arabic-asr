@@ -1,0 +1,11 @@
+torch
+torchaudio
+transformers>=4.40
+huggingface_hub
+soundfile
+librosa
+numpy
+pandas
+gradio
+pyctcdecode
+https://github.com/kpu/kenlm/archive/master.zip
